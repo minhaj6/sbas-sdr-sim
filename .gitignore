@@ -52,3 +52,6 @@ data/*.ems
 data/Geo*
 data/*.26n
 data/*.??n
+
+# Paper writeup (GNSS+ submission), not part of the released tool
+/writeup/
