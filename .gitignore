@@ -29,6 +29,8 @@
 *.hex
 gps-sdr-sim
 gps-sdr-sim-lut
+sbas-sdr-sim
+waas2ems
 
 # Debug files
 *.dSYM/
@@ -44,3 +46,9 @@ nbproject/*
 
 # Last used USER_MOTION_SIZE variable
 .user-motion-size
+
+# SBAS message and data files (downloaded, not checked in)
+data/*.ems
+data/Geo*
+data/*.26n
+data/*.??n

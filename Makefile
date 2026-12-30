@@ -1,7 +1,7 @@
 # Makefile for Linux etc.
 
 .PHONY: all clean time
-all: gps-sdr-sim
+all: sbas-sdr-sim waas2ems
 
 SHELL=/bin/bash
 CC=gcc
@@ -11,10 +11,15 @@ CFLAGS+=-DUSER_MOTION_SIZE=$(USER_MOTION_SIZE)
 endif
 LDFLAGS=-lm
 
-gps-sdr-sim: gpssim.o
-	${CC} $< ${LDFLAGS} -o $@
+sbas-sdr-sim: gpssim.o sbas.o
+	${CC} $^ ${LDFLAGS} -o $@
 
-gpssim.o: .user-motion-size gpssim.h
+gpssim.o: .user-motion-size gpssim.h sbas.h
+
+sbas.o waas2ems.o: sbas.h
+
+waas2ems: waas2ems.o sbas.o
+	${CC} $^ -o $@
 
 .user-motion-size: .FORCE
 	@if [ -f .user-motion-size ]; then \
@@ -27,12 +32,12 @@ gpssim.o: .user-motion-size gpssim.h
 	fi;
 
 clean:
-	rm -f gpssim.o gps-sdr-sim *.bin .user-motion-size
+	rm -f gpssim.o sbas.o waas2ems.o sbas-sdr-sim waas2ems *.bin .user-motion-size
 
-time: gps-sdr-sim
-	time ./gps-sdr-sim -e brdc3540.14n -u circle.csv -b 1
-	time ./gps-sdr-sim -e brdc3540.14n -u circle.csv -b 8
-	time ./gps-sdr-sim -e brdc3540.14n -u circle.csv -b 16
+time: sbas-sdr-sim
+	time ./sbas-sdr-sim -e brdc3540.14n -u circle.csv -b 1
+	time ./sbas-sdr-sim -e brdc3540.14n -u circle.csv -b 8
+	time ./sbas-sdr-sim -e brdc3540.14n -u circle.csv -b 16
 
 .FORCE:
 

@@ -1,6 +1,8 @@
 #ifndef GPSSIM_H
 #define GPSSIM_H
 
+#include "sbas.h"
+
 //#define FLOAT_CARR_PHASE // For RKT simulation. Higher computational load, but smoother carrier phase.
 
 #define TRUE	(1)
@@ -178,10 +180,22 @@ typedef struct
 	int iword;	/*!< initial word */
 	int ibit;	/*!< initial bit */
 	int icode;	/*!< initial code */
+	int isym;	/*!< initial SBAS symbol, counted from the first SBAS message */
 	int dataBit;	/*!< current data bit */
 	int codeCA;	/*!< current C/A code */
 	double azel[2];
 	range_t rho0;
 } channel_t;
+
+/*! \brief Structure representing the SBAS satellite */
+typedef struct
+{
+	int prn;	/*!< PRN Number, 0 if there is no SBAS satellite */
+	gpstime_t g0;	/*!< GPS time at the transmission start of the first message */
+	int nmsg;	/*!< Number of messages, one per second from \a g0 */
+	unsigned char (*msg)[SBAS_MSG_BYTES]; /*!< Messages, all zeros where one is missing */
+	gpstime_t t0;	/*!< Time of applicability of \a geo */
+	sbasgeo_t geo;	/*!< Satellite position from message type 9 */
+} sbas_t;
 
 #endif

@@ -92,6 +92,8 @@ double ant_pat_db[37] = {
 
 int allocatedSat[MAX_SAT];
 
+sbas_t sbas; // SBAS satellite, prn is 0 when no SBAS message file is given
+
 double xyz[USER_MOTION_SIZE][3];
 
 /*! \brief Subtract two vectors of double
@@ -139,12 +141,23 @@ void codegen(int *ca, int prn)
 		473, 474, 509, 512, 513, 514, 515, 516, 859, 860,
 		861, 862};
 
+	int sbasDelay[] = { // PRN 120 to 158
+		145, 175,  52,  21, 237, 235, 886, 657, 634, 762,
+		355,1012, 176, 603, 130, 359, 595,  68, 386, 797,
+		456, 499, 883, 307, 127, 211, 121, 118, 163, 628,
+		853, 484, 289, 811, 202,1021, 463, 568, 904};
+
+	int g2delay;
 	int g1[CA_SEQ_LEN], g2[CA_SEQ_LEN];
 	int r1[N_DWRD_SBF], r2[N_DWRD_SBF];
 	int c1, c2;
 	int i,j;
 
-	if (prn<1 || prn>32)
+	if (prn>=1 && prn<=32)
+		g2delay = delay[prn-1];
+	else if (prn>=120 && prn<=158)
+		g2delay = sbasDelay[prn-120];
+	else
 		return;
 
 	for (i=0; i<N_DWRD_SBF; i++)
@@ -166,7 +179,7 @@ void codegen(int *ca, int prn)
 		r2[0] = c2;
 	}
 
-	for (i=0,j=CA_SEQ_LEN-delay[prn-1]; i<CA_SEQ_LEN; i++,j++)
+	for (i=0,j=CA_SEQ_LEN-g2delay; i<CA_SEQ_LEN; i++,j++)
 		ca[i] = (1-g1[i]*g2[j%CA_SEQ_LEN])/2;
 
 	return;
@@ -1256,15 +1269,16 @@ double ionosphericDelay(const ionoutc_t *ionoutc, gpstime_t g, double *llh, doub
 	return (iono_delay);
 }
 
-/*! \brief Compute range between a satellite and the receiver
+/*! \brief Compute range between a satellite with known position and the receiver
  *  \param[out] rho The computed range
- *  \param[in] eph Ephemeris data of the satellite
+ *  \param[in] pos ECEF position of the satellite at time \a g (is modified)
+ *  \param[in] vel ECEF velocity of the satellite
+ *  \param[in] clk Clock offset and drift of the satellite
  *  \param[in] g GPS time at time of receiving the signal
  *  \param[in] xyz position of the receiver
  */
-void computeRange(range_t *rho, ephem_t eph, ionoutc_t *ionoutc, gpstime_t g, double xyz[])
+void computeRangeFromSat(range_t *rho, double *pos, double *vel, double *clk, ionoutc_t *ionoutc, gpstime_t g, double xyz[])
 {
-	double pos[3],vel[3],clk[2];
 	double los[3];
 	double tau;
 	double range,rate;
@@ -1272,9 +1286,6 @@ void computeRange(range_t *rho, ephem_t eph, ionoutc_t *ionoutc, gpstime_t g, do
 
 	double llh[3],neu[3];
 	double tmat[3][3];
-
-	// SV position at time of the pseudorange observation.
-	satpos(eph, g, pos, vel, clk);
 
 	// Receiver to satellite vector and light-time.
 	subVect(los, pos, xyz);
@@ -1321,6 +1332,180 @@ void computeRange(range_t *rho, ephem_t eph, ionoutc_t *ionoutc, gpstime_t g, do
 	return;
 }
 
+/*! \brief Compute range between a satellite and the receiver
+ *  \param[out] rho The computed range
+ *  \param[in] eph Ephemeris data of the satellite
+ *  \param[in] g GPS time at time of receiving the signal
+ *  \param[in] xyz position of the receiver
+ */
+void computeRange(range_t *rho, ephem_t eph, ionoutc_t *ionoutc, gpstime_t g, double xyz[])
+{
+	double pos[3],vel[3],clk[2];
+
+	// SV position at time of the pseudorange observation.
+	satpos(eph, g, pos, vel, clk);
+
+	computeRangeFromSat(rho, pos, vel, clk, ionoutc, g, xyz);
+
+	return;
+}
+
+/*! \brief Read the SBAS messages of one satellite from an EMS file
+ *
+ *  The satellite is the PRN of the first message in the file. The messages
+ *  are placed in a table with one slot per second, and a second without a
+ *  message is left as zeros.
+ *
+ *  \param[out] sbas PRN and message table
+ *  \param[in] fname File name of the EMS file
+ *  \returns Number of messages read, -1 on error
+ */
+int readSbasMsg(sbas_t *sbas, const char *fname)
+{
+	FILE *fp;
+	char str[256];
+	unsigned char msg[SBAS_MSG_BYTES];
+	unsigned char (*tbl)[SBAS_MSG_BYTES];
+	int prn,ymdhms[6];
+	datetime_t t;
+	gpstime_t g;
+	int idx,size = 0;
+	int delay = 0;
+	int n = 0;
+
+	sbas->prn = 0;
+	sbas->nmsg = 0;
+	sbas->msg = NULL;
+
+	if (NULL==(fp=fopen(fname, "rt")))
+		return(-1);
+
+	while (fgets(str, sizeof(str), fp)!=NULL)
+	{
+		if (!sbasReadEmsLine(str, &prn, ymdhms, msg))
+			continue;
+
+		t.y = ymdhms[0];
+		t.m = ymdhms[1];
+		t.d = ymdhms[2];
+		t.hh = ymdhms[3];
+		t.mm = ymdhms[4];
+		t.sec = (double)ymdhms[5];
+		date2gps(&t, &g);
+
+		if (sbas->prn==0)
+		{
+			sbas->prn = prn;
+			sbas->g0 = g;
+		}
+
+		idx = (int)floor(subGpsTime(g, sbas->g0) + 0.5);
+
+		if (prn!=sbas->prn || idx<0 || idx>=(int)SECONDS_IN_WEEK)
+			continue;
+
+		if (idx>=size)
+		{
+			// Grow the table by one hour beyond the new message
+			tbl = realloc(sbas->msg, (size_t)(idx+3600)*SBAS_MSG_BYTES);
+			if (tbl==NULL)
+				break;
+			memset(tbl[size], 0, (size_t)(idx+3600-size)*SBAS_MSG_BYTES);
+			sbas->msg = tbl;
+			size = idx+3600;
+		}
+
+		memcpy(sbas->msg[idx], msg, SBAS_MSG_BYTES);
+		if (idx>=sbas->nmsg)
+			sbas->nmsg = idx+1;
+		n++;
+
+		// The time tag of a message can trail the start of its transmission.
+		// The message with the first of the three preambles (0x53) starts on a
+		// GPS second that is a multiple of 3, which tells us by how much.
+		if (msg[0]==0x53)
+			delay = ((int)g.sec)%3;
+	}
+
+	fclose(fp);
+
+	// From here on g0 is the transmission start of the first message
+	sbas->g0 = incGpsTime(sbas->g0, -(double)delay);
+
+	return(n);
+}
+
+/*! \brief Set the SBAS satellite position from a message type 9
+ *
+ *  The last message type 9 that is transmitted before \a g is used, or the
+ *  first one in the table if there is none before \a g.
+ *
+ *  \returns 1 on success, 0 if the table has no message type 9
+ */
+int setSbasGeo(sbas_t *sbas, gpstime_t g)
+{
+	int i,sel = -1;
+	gpstime_t gmsg;
+	double dt;
+
+	for (i=0; i<sbas->nmsg; i++)
+	{
+		if (sbasMsgType(sbas->msg[i])!=9)
+			continue;
+
+		if (sel>=0 && (double)i>subGpsTime(g, sbas->g0))
+			break;
+
+		sel = i;
+	}
+
+	if (sel<0)
+		return(0);
+
+	sbasDecodeGeo(sbas->msg[sel], &sbas->geo);
+
+	// The time of applicability is in seconds of the day.
+	// Take the day that brings it closest to the time of the message.
+	gmsg = incGpsTime(sbas->g0, (double)sel);
+	dt = sbas->geo.t0 - fmod(gmsg.sec, SECONDS_IN_DAY);
+	if (dt>SECONDS_IN_DAY/2.0)
+		dt -= SECONDS_IN_DAY;
+	else if (dt<-SECONDS_IN_DAY/2.0)
+		dt += SECONDS_IN_DAY;
+
+	sbas->t0 = incGpsTime(gmsg, dt);
+
+	return(1);
+}
+
+/*! \brief Compute range between the SBAS satellite and the receiver
+ *  \param[out] rho The computed range
+ *  \param[in] sbas SBAS satellite
+ *  \param[in] g GPS time at time of receiving the signal
+ *  \param[in] xyz position of the receiver
+ */
+void computeSbasRange(range_t *rho, const sbas_t *sbas, ionoutc_t *ionoutc, gpstime_t g, double xyz[])
+{
+	double pos[3],vel[3],clk[2];
+	double dt;
+	int i;
+
+	dt = subGpsTime(g, sbas->t0);
+
+	for (i=0; i<3; i++)
+	{
+		pos[i] = sbas->geo.pos[i] + sbas->geo.vel[i]*dt + 0.5*sbas->geo.acc[i]*dt*dt;
+		vel[i] = sbas->geo.vel[i] + sbas->geo.acc[i]*dt;
+	}
+
+	clk[0] = sbas->geo.af0 + sbas->geo.af1*dt;
+	clk[1] = sbas->geo.af1;
+
+	computeRangeFromSat(rho, pos, vel, clk, ionoutc, g, xyz);
+
+	return;
+}
+
 /*! \brief Compute the code phase for a given channel (satellite)
  *  \param chan Channel on which we operate (is updated)
  *  \param[in] rho1 Current range, after \a dt has expired
@@ -1338,6 +1523,27 @@ void computeCodePhase(channel_t *chan, range_t rho1, double dt)
 	// Carrier and code frequency.
 	chan->f_carr = -rhorate/LAMBDA_L1;
 	chan->f_code = CODE_FREQ + chan->f_carr*CARR_TO_CODE;
+
+	if (chan->prn>MAX_SAT)
+	{
+		// SBAS: initial code phase and symbol counters,
+		// counted from the transmission start of the first message.
+		ms = (subGpsTime(chan->rho0.g,sbas.g0) - chan->rho0.range/SPEED_OF_LIGHT)*1000.0;
+
+		ims = (int)floor(ms);
+		chan->code_phase = (ms-(double)ims)*CA_SEQ_LEN; // in chip
+
+		chan->isym = (int)floor((double)ims/2.0); // 1 symbol = 2 code = 2 ms
+		chan->icode = ims - chan->isym*2; // 1 code = 1 ms
+
+		chan->codeCA = chan->ca[(int)chan->code_phase]*2-1;
+		chan->dataBit = sbasSymbol(sbas.msg, sbas.nmsg, chan->isym)*2-1;
+
+		// Save current pseudorange
+		chan->rho0 = rho1;
+
+		return;
+	}
 
 	// Initial code phase and data bit counters.
 	ms = ((subGpsTime(chan->rho0.g,chan->g0)+6.0) - chan->rho0.range/SPEED_OF_LIGHT)*1000.0;
@@ -1705,9 +1911,10 @@ int allocateChannel(channel_t *chan, ephem_t *eph, ionoutc_t ionoutc, gpstime_t 
 
 void usage(void)
 {
-	fprintf(stderr, "Usage: gps-sdr-sim [options]\n"
+	fprintf(stderr, "Usage: sbas-sdr-sim [options]\n"
 		"Options:\n"
-		"  -e <gps_nav>     RINEX navigation file for GPS ephemerides (required)\n"
+		"  -e <gps_nav>     RINEX navigation file for GPS ephemerides (omit to generate the SBAS satellite only)\n"
+		"  -w <sbas_msg>    SBAS message file in EMS format (omit to generate the GPS satellites only)\n"
 		"  -u <user_motion> User motion file in ECEF x, y, z format (dynamic mode)\n"
 		"  -x <user_motion> User motion file in lat, lon, height format (dynamic mode)\n"
 		"  -g <nmea_gga>    NMEA GGA stream (dynamic mode)\n"
@@ -1764,6 +1971,7 @@ int main(int argc, char *argv[])
 	int umLLH = FALSE;
 
 	char navfile[MAX_CHAR];
+	char sbasfile[MAX_CHAR];
 	char outfile[MAX_CHAR];
 
 	double samp_freq;
@@ -1799,6 +2007,7 @@ int main(int argc, char *argv[])
 
 	// Default options
 	navfile[0] = 0;
+	sbasfile[0] = 0;
 	umfile[0] = 0;
 	strcpy(outfile, "gpssim.bin");
 	samp_freq = 2.6e6;
@@ -1816,12 +2025,15 @@ int main(int argc, char *argv[])
 		exit(1);
 	}
 
-	while ((result=getopt(argc,argv,"e:u:x:g:c:l:o:s:b:L:T:t:d:ipv"))!=-1)
+	while ((result=getopt(argc,argv,"e:w:u:x:g:c:l:o:s:b:L:T:t:d:ipv"))!=-1)
 	{
 		switch (result)
 		{
 		case 'e':
 			strcpy(navfile, optarg);
+			break;
+		case 'w':
+			strcpy(sbasfile, optarg);
 			break;
 		case 'u':
 			strcpy(umfile, optarg);
@@ -1953,9 +2165,9 @@ int main(int argc, char *argv[])
 		}
 	}
 
-	if (navfile[0]==0)
+	if (navfile[0]==0 && sbasfile[0]==0)
 	{
-		fprintf(stderr, "ERROR: GPS ephemeris file is not specified.\n");
+		fprintf(stderr, "ERROR: Neither a GPS ephemeris file nor an SBAS message file is specified.\n");
 		exit(1);
 	}
 
@@ -2031,118 +2243,157 @@ int main(int argc, char *argv[])
 	fprintf(stderr, "llh = %11.6f, %11.6f, %11.1f\n", llh[0]*R2D, llh[1]*R2D, llh[2]);
 
 	////////////////////////////////////////////////////////////
+	// Read SBAS messages
+	////////////////////////////////////////////////////////////
+
+	if (sbasfile[0]!=0)
+	{
+		result = readSbasMsg(&sbas, sbasfile);
+
+		if (result==-1)
+		{
+			fprintf(stderr, "ERROR: SBAS message file not found.\n");
+			exit(1);
+		}
+		else if (result==0)
+		{
+			fprintf(stderr, "ERROR: No SBAS message available.\n");
+			exit(1);
+		}
+
+		fprintf(stderr, "SBAS PRN %d: %d messages, the first one starts at %d:%.0f\n",
+			sbas.prn, result, sbas.g0.week, sbas.g0.sec);
+	}
+
+	////////////////////////////////////////////////////////////
 	// Read ephemeris
 	////////////////////////////////////////////////////////////
 
-	neph = readRinexNavAll(eph, &ionoutc, navfile);
+	if (navfile[0]==0)
+	{
+		// SBAS satellite only. Without the GPS navigation message
+		// there are no ionospheric parameters either.
+		neph = 0;
+		ionoutc.enable = FALSE;
 
-	if (neph==0)
-	{
-		fprintf(stderr, "ERROR: No ephemeris available.\n");
-		exit(1);
-	}
-	else if (neph==-1)
-	{
-		fprintf(stderr, "ERROR: ephemeris file not found.\n");
-		exit(1);
-	}
-
-	if ((verb==TRUE)&&(ionoutc.vflg==TRUE))
-	{
-		fprintf(stderr, "  %12.3e %12.3e %12.3e %12.3e\n",
-			ionoutc.alpha0, ionoutc.alpha1, ionoutc.alpha2, ionoutc.alpha3);
-		fprintf(stderr, "  %12.3e %12.3e %12.3e %12.3e\n",
-			ionoutc.beta0, ionoutc.beta1, ionoutc.beta2, ionoutc.beta3);
-		fprintf(stderr, "   %19.11e %19.11e  %9d %9d\n",
-			ionoutc.A0, ionoutc.A1, ionoutc.tot, ionoutc.wnt);
-		fprintf(stderr, "%6d\n", ionoutc.dtls);
-	}
-
-	for (sv=0; sv<MAX_SAT; sv++)
-	{
-		if (eph[0][sv].vflg==1)
+		if (g0.week<0) // Start with the first SBAS message.
 		{
-			gmin = eph[0][sv].toc;
-			tmin = eph[0][sv].t;
-			break;
+			g0 = sbas.g0;
+			gps2date(&g0, &t0);
 		}
 	}
-
-	gmax.sec = 0;
-	gmax.week = 0;
-	tmax.sec = 0;
-	tmax.mm = 0;
-	tmax.hh = 0;
-	tmax.d = 0;
-	tmax.m = 0;
-	tmax.y = 0;
-	for (sv=0; sv<MAX_SAT; sv++)
+	else
 	{
-		if (eph[neph-1][sv].vflg == 1)
+		neph = readRinexNavAll(eph, &ionoutc, navfile);
+
+		if (neph==0)
 		{
-			gmax = eph[neph-1][sv].toc;
-			tmax = eph[neph-1][sv].t;
-			break;
+			fprintf(stderr, "ERROR: No ephemeris available.\n");
+			exit(1);
 		}
-	}
-
-	if (g0.week>=0) // Scenario start time has been set.
-	{
-		if (timeoverwrite==TRUE)
+		else if (neph==-1)
 		{
-			gpstime_t gtmp;
-			datetime_t ttmp;
-			double dsec;
+			fprintf(stderr, "ERROR: ephemeris file not found.\n");
+			exit(1);
+		}
 
-			gtmp.week = g0.week;
-			gtmp.sec = (double)(((int)(g0.sec))/7200)*7200.0;
+		if ((verb==TRUE)&&(ionoutc.vflg==TRUE))
+		{
+			fprintf(stderr, "  %12.3e %12.3e %12.3e %12.3e\n",
+				ionoutc.alpha0, ionoutc.alpha1, ionoutc.alpha2, ionoutc.alpha3);
+			fprintf(stderr, "  %12.3e %12.3e %12.3e %12.3e\n",
+				ionoutc.beta0, ionoutc.beta1, ionoutc.beta2, ionoutc.beta3);
+			fprintf(stderr, "   %19.11e %19.11e  %9d %9d\n",
+				ionoutc.A0, ionoutc.A1, ionoutc.tot, ionoutc.wnt);
+			fprintf(stderr, "%6d\n", ionoutc.dtls);
+		}
 
-			dsec = subGpsTime(gtmp,gmin);
-
-			// Overwrite the UTC reference week number
-			ionoutc.wnt = gtmp.week;
-			ionoutc.tot = (int)gtmp.sec;
-
-			// Iono/UTC parameters may no longer valid
-			//ionoutc.vflg = FALSE;
-
-			// Overwrite the TOC and TOE to the scenario start time
-			for (sv=0; sv<MAX_SAT; sv++)
+		for (sv=0; sv<MAX_SAT; sv++)
+		{
+			if (eph[0][sv].vflg==1)
 			{
-				for (i=0; i<neph; i++)
-				{
-					if (eph[i][sv].vflg == 1)
-					{
-						gtmp = incGpsTime(eph[i][sv].toc, dsec);
-						gps2date(&gtmp,&ttmp);
-						eph[i][sv].toc = gtmp;
-						eph[i][sv].t = ttmp;
+				gmin = eph[0][sv].toc;
+				tmin = eph[0][sv].t;
+				break;
+			}
+		}
 
-						gtmp = incGpsTime(eph[i][sv].toe, dsec);
-						eph[i][sv].toe = gtmp;
+		gmax.sec = 0;
+		gmax.week = 0;
+		tmax.sec = 0;
+		tmax.mm = 0;
+		tmax.hh = 0;
+		tmax.d = 0;
+		tmax.m = 0;
+		tmax.y = 0;
+		for (sv=0; sv<MAX_SAT; sv++)
+		{
+			if (eph[neph-1][sv].vflg == 1)
+			{
+				gmax = eph[neph-1][sv].toc;
+				tmax = eph[neph-1][sv].t;
+				break;
+			}
+		}
+
+		if (g0.week>=0) // Scenario start time has been set.
+		{
+			if (timeoverwrite==TRUE)
+			{
+				gpstime_t gtmp;
+				datetime_t ttmp;
+				double dsec;
+
+				gtmp.week = g0.week;
+				gtmp.sec = (double)(((int)(g0.sec))/7200)*7200.0;
+
+				dsec = subGpsTime(gtmp,gmin);
+
+				// Overwrite the UTC reference week number
+				ionoutc.wnt = gtmp.week;
+				ionoutc.tot = (int)gtmp.sec;
+
+				// Iono/UTC parameters may no longer valid
+				//ionoutc.vflg = FALSE;
+
+				// Overwrite the TOC and TOE to the scenario start time
+				for (sv=0; sv<MAX_SAT; sv++)
+				{
+					for (i=0; i<neph; i++)
+					{
+						if (eph[i][sv].vflg == 1)
+						{
+							gtmp = incGpsTime(eph[i][sv].toc, dsec);
+							gps2date(&gtmp,&ttmp);
+							eph[i][sv].toc = gtmp;
+							eph[i][sv].t = ttmp;
+
+							gtmp = incGpsTime(eph[i][sv].toe, dsec);
+							eph[i][sv].toe = gtmp;
+						}
 					}
+				}
+			}
+			else
+			{
+				if (subGpsTime(g0, gmin)<0.0 || subGpsTime(gmax, g0)<0.0)
+				{
+					fprintf(stderr, "ERROR: Invalid start time.\n");
+					fprintf(stderr, "tmin = %4d/%02d/%02d,%02d:%02d:%02.0f (%d:%.0f)\n",
+						tmin.y, tmin.m, tmin.d, tmin.hh, tmin.mm, tmin.sec,
+						gmin.week, gmin.sec);
+					fprintf(stderr, "tmax = %4d/%02d/%02d,%02d:%02d:%02.0f (%d:%.0f)\n",
+						tmax.y, tmax.m, tmax.d, tmax.hh, tmax.mm, tmax.sec,
+						gmax.week, gmax.sec);
+					exit(1);
 				}
 			}
 		}
 		else
 		{
-			if (subGpsTime(g0, gmin)<0.0 || subGpsTime(gmax, g0)<0.0)
-			{
-				fprintf(stderr, "ERROR: Invalid start time.\n");
-				fprintf(stderr, "tmin = %4d/%02d/%02d,%02d:%02d:%02.0f (%d:%.0f)\n",
-					tmin.y, tmin.m, tmin.d, tmin.hh, tmin.mm, tmin.sec,
-					gmin.week, gmin.sec);
-				fprintf(stderr, "tmax = %4d/%02d/%02d,%02d:%02d:%02.0f (%d:%.0f)\n",
-					tmax.y, tmax.m, tmax.d, tmax.hh, tmax.mm, tmax.sec,
-					gmax.week, gmax.sec);
-				exit(1);
-			}
+			g0 = gmin;
+			t0 = tmin;
 		}
-	}
-	else
-	{
-		g0 = gmin;
-		t0 = tmin;
 	}
 
 	fprintf(stderr, "Start time = %4d/%02d/%02d,%02d:%02d:%02.0f (%d:%.0f)\n",
@@ -2171,10 +2422,23 @@ int main(int argc, char *argv[])
 			break;
 	}
 
-	if (ieph == -1)
+	if (neph>0 && ieph == -1)
 	{
 		fprintf(stderr, "ERROR: No current set of ephemerides has been found.\n");
 		exit(1);
+	}
+
+	if (sbas.prn>0)
+	{
+		if (setSbasGeo(&sbas, g0)==0)
+		{
+			fprintf(stderr, "ERROR: No SBAS message type 9 with the satellite position has been found.\n");
+			exit(1);
+		}
+
+		dt = subGpsTime(g0, sbas.g0);
+		if (dt<0.0 || dt+((double)numd)/10.0>(double)sbas.nmsg)
+			fprintf(stderr, "WARNING: The SBAS message file does not cover the whole run. Zeros are sent in the uncovered part.\n");
 	}
 
 	////////////////////////////////////////////////////////////
@@ -2236,14 +2500,47 @@ int main(int argc, char *argv[])
 	// Initial reception time
 	grx = incGpsTime(g0, 0.0);
 
+	// Allocate the SBAS satellite
+	if (sbas.prn>0)
+	{
+		range_t rho;
+
+		computeSbasRange(&rho, &sbas, &ionoutc, grx, xyz[0]);
+
+		if (rho.azel[1]>0.0)
+		{
+			chan[0].prn = sbas.prn;
+			chan[0].azel[0] = rho.azel[0];
+			chan[0].azel[1] = rho.azel[1];
+			codegen(chan[0].ca, chan[0].prn);
+			chan[0].rho0 = rho;
+			chan[0].carr_phase = 0;
+		}
+		else
+			fprintf(stderr, "WARNING: SBAS PRN %d is below the horizon and is not generated.\n", sbas.prn);
+	}
+
 	// Allocate visible satellites
-	allocateChannel(chan, eph[ieph], ionoutc, grx, xyz[0], elvmask);
+	if (neph>0)
+		allocateChannel(chan, eph[ieph], ionoutc, grx, xyz[0], elvmask);
 
 	for(i=0; i<MAX_CHAN; i++)
 	{
 		if (chan[i].prn>0)
 			fprintf(stderr, "%02d %6.1f %5.1f %11.1f %5.1f\n", chan[i].prn,
 				chan[i].azel[0]*R2D, chan[i].azel[1]*R2D, chan[i].rho0.d, chan[i].rho0.iono_delay);
+	}
+
+	for (i=0; i<MAX_CHAN; i++)
+	{
+		if (chan[i].prn>0)
+			break;
+	}
+
+	if (i==MAX_CHAN)
+	{
+		fprintf(stderr, "ERROR: No satellite is visible.\n");
+		exit(1);
 	}
 
 	////////////////////////////////////////////////////////////
@@ -2273,7 +2570,9 @@ int main(int argc, char *argv[])
 				sv = chan[i].prn-1;
 
 				// Current pseudorange
-				if (!staticLocationMode)
+				if (chan[i].prn>MAX_SAT)
+					computeSbasRange(&rho, &sbas, &ionoutc, grx, staticLocationMode ? xyz[0] : xyz[iumd]);
+				else if (!staticLocationMode)
 					computeRange(&rho, eph[ieph][sv], &ionoutc, grx, xyz[iumd]);
 				else
 					computeRange(&rho, eph[ieph][sv], &ionoutc, grx, xyz[0]);
@@ -2287,7 +2586,10 @@ int main(int argc, char *argv[])
 				chan[i].carr_phasestep = (int)round(512.0 * 65536.0 * chan[i].f_carr * delt);
 #endif
 				// Path loss
-				path_loss = 20200000.0/rho.d;
+				if (chan[i].prn>MAX_SAT)
+					path_loss = 35786000.0/rho.d; // relative to the geostationary altitude
+				else
+					path_loss = 20200000.0/rho.d;
 
 				// Receiver antenna gain
 				ibs = (int)((90.0-rho.azel[1]*R2D)/5.0); // covert elevation to boresight
@@ -2331,7 +2633,18 @@ int main(int argc, char *argv[])
 
 						chan[i].icode++;
 
-						if (chan[i].icode>=20) // 20 C/A codes = 1 navigation data bit
+						if (chan[i].prn>MAX_SAT)
+						{
+							if (chan[i].icode>=2) // 2 C/A codes = 1 SBAS symbol
+							{
+								chan[i].icode = 0;
+								chan[i].isym++;
+
+								// Set new SBAS symbol
+								chan[i].dataBit = sbasSymbol(sbas.msg, sbas.nmsg, chan[i].isym)*2-1;
+							}
+						}
+						else if (chan[i].icode>=20) // 20 C/A codes = 1 navigation data bit
 						{
 							chan[i].icode = 0;
 							chan[i].ibit++;
@@ -2410,12 +2723,12 @@ int main(int argc, char *argv[])
 
 		igrx = (int)(grx.sec*10.0+0.5);
 
-		if (igrx%300==0) // Every 30 seconds
+		if (neph>0 && igrx%300==0) // Every 30 seconds
 		{
 			// Update navigation message
 			for (i=0; i<MAX_CHAN; i++)
 			{
-				if (chan[i].prn>0)
+				if (chan[i].prn>0 && chan[i].prn<=MAX_SAT)
 					generateNavMsg(grx, &chan[i], 0);
 			}
 
@@ -2433,7 +2746,7 @@ int main(int argc, char *argv[])
 						for (i=0; i<MAX_CHAN; i++)
 						{
 							// Generate new subframes if allocated
-							if (chan[i].prn!=0)
+							if (chan[i].prn>0 && chan[i].prn<=MAX_SAT)
 								eph2sbf(eph[ieph][chan[i].prn-1], ionoutc, chan[i].sbf);
 						}
 					}
