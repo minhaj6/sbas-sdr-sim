@@ -57,10 +57,17 @@ $ gcc waas2ems.c sbas.c -o waas2ems
 
 ## Getting the SBAS messages
 
-See [`data/README.md`](data/README.md) for how to download WAAS messages from the
-FAA archive and convert them with `waas2ems`, how to download EGNOS messages
-(which are already in EMS format), and how to get a matching GPS ephemeris file.
-In short, for WAAS PRN 131:
+The repository ships one full day of real WAAS PRN 131 messages and a matching
+GPS ephemeris under [`data/`](data), so you can run the simulator right away:
+
+```
+$ gunzip -k data/waas_prn131_2026-12-28.ems.gz data/brdc3620.26n.gz
+```
+
+See [`data/README.md`](data/README.md) for how to download other WAAS messages
+from the FAA archive and convert them with `waas2ems`, how to download EGNOS
+messages (which are already in EMS format), and how to get a matching GPS
+ephemeris file. In short, for a different WAAS day:
 
 ```
 $ curl -O https://nstb.tc.faa.gov/api/archive/122826/Geo131_00b7_2451_01

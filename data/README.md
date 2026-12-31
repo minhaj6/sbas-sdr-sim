@@ -5,8 +5,30 @@ format (one message per line). This folder explains how to obtain WAAS messages
 from the FAA archive and convert them, and how to obtain EGNOS messages, which
 are already in EMS format.
 
-The simulator does not ship with a message file: the messages are published by
-the service providers, and you pick the satellite and day you want to simulate.
+## Bundled sample: one day of WAAS
+
+This folder ships one full day of real data, gzipped, so you can run the
+simulator without downloading anything first:
+
+- `waas_prn131_2026-12-28.ems.gz` — a whole day (86,400 messages) of WAAS PRN 131
+  for 2026-12-28, already converted to EMS text.
+- `brdc3620.26n.gz` — the GPS broadcast ephemeris for the same day (GPS day 362),
+  so the combined GPS + SBAS mode works and the corrections match the ephemeris.
+
+Unpack them and run from the repository root:
+
+```
+$ gunzip -k data/waas_prn131_2026-12-28.ems.gz data/brdc3620.26n.gz
+$ ./sbas-sdr-sim -e data/brdc3620.26n -w data/waas_prn131_2026-12-28.ems \
+      -l 33.2,-87.5,50 -t 2026/12/28,12:00:00 -d 120
+```
+
+Any start time within that day works, since the file covers all 24 hours. For a
+different satellite, day, or provider, follow the sections below.
+
+The WAAS data is from the FAA archive and the ephemeris from ESA's public
+archive; both are public. To simulate anything else, pick the satellite and day
+you want and fetch them as described next.
 
 ## WAAS (United States)
 
