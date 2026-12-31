@@ -1,5 +1,8 @@
 # SBAS-SDR-SIM
 
+*An open-source SBAS signal simulator with configurable corrections and
+integrity for security research.*
+
 SBAS-SDR-SIM generates a Satellite Based Augmentation System (SBAS) L1 baseband
 signal, which can be converted to RF with a software-defined radio such as
 [ADALM-Pluto](https://wiki.analog.com/university/tools/pluto),
@@ -12,6 +15,13 @@ The SBAS signal carries real broadcast messages that you download from a service
 provider's archive (WAAS or EGNOS), so the message content — satellite
 positions, ionospheric corrections and integrity data — is the genuine broadcast
 for the day you choose, not synthesized.
+
+Existing open-source SBAS generation (e.g.
+[multi-sdr-gps-sim](https://github.com/Mictronics/multi-sdr-gps-sim)) synthesizes
+static, zero corrections with fixed integrity bounds; SBAS-SDR-SIM instead
+replays the genuine broadcast — real corrections, ionospheric grid and integrity
+data — and lets you modify the message stream for integrity and security
+experiments (see [Research use](#research-use)).
 
 This tool is built on [gps-sdr-sim](https://github.com/osqzss/gps-sdr-sim) by
 Takuji Ebinuma, in the same spirit as
@@ -32,6 +42,10 @@ Running that configuration on a file from this simulator, the messages GNSS-SDR
 decodes match the messages that were simulated, line for line. This is the test
 the project is built against: encode a real message stream, play it through the
 decoder, and get the same stream back.
+
+<!-- TODO: add a GNSS-SDR tracking/decode screenshot here, e.g.
+![GNSS-SDR tracking SBAS PRN 131](docs/gnss-sdr-sbas.png)
+-->
 
 Note that GNSS-SDR does not yet use SBAS satellites as ranging sources, so the
 check is that the SBAS signal acquires, tracks and decodes correctly, not that it
@@ -134,6 +148,14 @@ $ # GNSS-SDR writes the decoded messages to sbas_messages_PRN131.ems
 The hex payloads in `sbas_messages_PRN131.ems` are a contiguous slice of
 `waas131.ems`, starting a few seconds in (the time the receiver takes to acquire
 and lock).
+
+## Research use
+
+Because the messages come from a file, the stream can be modified before
+encoding — altered corrections, deflated integrity bounds, forged message
+content — which makes the simulator an instrument for SBAS integrity and
+message-forgery research that cannot be conducted on the live broadcast.
+Transmit conducted-only, as below.
 
 ## Transmitting the samples
 

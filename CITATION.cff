@@ -1,0 +1,29 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "SBAS-SDR-SIM: An Open-Source SBAS Signal Simulator with Configurable Corrections and Integrity for Security Research"
+type: software
+authors:
+  - family-names: "Ahmad"
+    given-names: "Minhaj Uddin"
+    affiliation: "University of Alabama"
+version: 0.1.0
+date-released: 2026-12-31
+repository-code: "https://github.com/minhaj6/sbas-sdr-sim"
+license: MIT
+keywords:
+  - SBAS
+  - WAAS
+  - EGNOS
+  - GNSS
+  - SDR
+  - signal simulator
+  - integrity monitoring
+abstract: >-
+  Open-source SBAS L1 signal simulator built on gps-sdr-sim, with
+  configurable corrections and integrity for security research. It
+  replays real archived WAAS/EGNOS broadcast messages (EMS format),
+  alone or combined with the GPS L1 C/A constellation, and supports
+  modifying the message stream, i.e., altered corrections, deflated
+  integrity bounds, forged content, for SBAS integrity and
+  message-forgery experiments. Verified through the GNSS-SDR SBAS L1 decoder.
+
