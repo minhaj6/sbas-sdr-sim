@@ -3,19 +3,22 @@
 `sbas-sdr-sim` needs a file of real SBAS messages to broadcast, in EMS text
 format (one message per line). This folder explains how to obtain WAAS messages
 from the FAA archive and convert them, and how to obtain EGNOS messages, which
-are already in EMS format.
+the same archive mirrors.
 
-## Bundled sample: one day of WAAS
+## Bundled sample: a day of WAAS and EGNOS
 
-This folder ships one full day of real data, gzipped, so you can run the
-simulator without downloading anything first:
+This folder ships a full day of real data for both services, gzipped, so you can
+run the simulator without downloading anything first. All three files are for the
+same day, 2026-12-28, so one ephemeris serves both satellites:
 
 - `waas_prn131_2026-12-28.ems.gz` — a whole day (86,400 messages) of WAAS PRN 131
-  for 2026-12-28, already converted to EMS text.
+  (United States), already converted to EMS text.
+- `egnos_prn136_2026-12-28.ems.gz` — a whole day of EGNOS PRN 136 (Europe), in EMS
+  text.
 - `brdc3620.26n.gz` — the GPS broadcast ephemeris for the same day (GPS day 362),
   so the combined GPS + SBAS mode works and the corrections match the ephemeris.
 
-Unpack them and run from the repository root:
+Unpack them and run from the repository root. WAAS PRN 131 over the United States:
 
 ```
 $ gunzip -k data/waas_prn131_2026-12-28.ems.gz data/brdc3620.26n.gz
@@ -23,12 +26,20 @@ $ ./sbas-sdr-sim -e data/brdc3620.26n -w data/waas_prn131_2026-12-28.ems \
       -l 33.2,-87.5,50 -t 2026/12/28,12:00:00 -d 120
 ```
 
-Any start time within that day works, since the file covers all 24 hours. For a
+EGNOS PRN 136 over Europe (place the receiver where the satellite is in view):
+
+```
+$ gunzip -k data/egnos_prn136_2026-12-28.ems.gz
+$ ./sbas-sdr-sim -e data/brdc3620.26n -w data/egnos_prn136_2026-12-28.ems \
+      -l 48.0,10.0,100 -t 2026/12/28,12:00:00 -d 120
+```
+
+Any start time within that day works, since the files cover all 24 hours. For a
 different satellite, day, or provider, follow the sections below.
 
-The WAAS data is from the FAA archive and the ephemeris from ESA's public
-archive; both are public. To simulate anything else, pick the satellite and day
-you want and fetch them as described next.
+Both days are public data: WAAS from the FAA archive, and the EGNOS messages from
+the same archive, which mirrors EGNOS PRN 123 and 136 as SISNeT files in the same
+record format (see WAAS below). The ephemeris is from ESA's public archive.
 
 ## WAAS (United States)
 
@@ -55,15 +66,19 @@ future file format changes, that is the place to look.
 
 ## EGNOS (Europe)
 
-EGNOS messages are archived in EMS format already, so no conversion is needed.
-The ESA EMS archive is at:
+The FAA archive described above also mirrors EGNOS: the `SISNET123` and
+`SISNET136` files in each day's directory are EGNOS PRN 123 and 136, in the same
+binary record format as the WAAS files, so `waas2ems` converts them too:
 
-    ftp://ems.estec.esa.int/pub/
+    curl -O https://nstb.tc.faa.gov/api/archive/122826/SISNET136_aa04_2451_01
+    ./waas2ems < SISNET136_aa04_2451_01 > egnos136.ems
 
-Files are organised as `PRN<nnn>/y<YYYY>/d<DDD>/h<HH>.ems` (day of year, hour).
-Concatenate the hours you want into one file:
+This is how the bundled EGNOS day was made.
 
-    cat h00.ems h01.ems h02.ems > egnos123.ems
+ESA's own EGNOS Message Server (historically at `ftp://ems.estec.esa.int/pub/`,
+with files `PRN<nnn>/y<YYYY>/d<DDD>/h<HH>.ems` already in EMS format) no longer
+resolves as of this writing; if it returns, those `.ems` files need no
+conversion.
 
 ## EMS line format
 

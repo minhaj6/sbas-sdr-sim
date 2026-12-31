@@ -65,8 +65,8 @@ $ gunzip -k data/waas_prn131_2026-12-28.ems.gz data/brdc3620.26n.gz
 ```
 
 See [`data/README.md`](data/README.md) for how to download other WAAS messages
-from the FAA archive and convert them with `waas2ems`, how to download EGNOS
-messages (which are already in EMS format), and how to get a matching GPS
+from the FAA archive and convert them with `waas2ems`, how to get EGNOS messages
+(the same archive mirrors EGNOS PRN 123 and 136), and how to get a matching GPS
 ephemeris file. In short, for a different WAAS day:
 
 ```
