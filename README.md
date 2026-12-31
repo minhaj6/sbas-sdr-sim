@@ -26,7 +26,7 @@ reception in [version 0.0.22](https://github.com/gnss-sdr/gnss-sdr/blob/main/doc
 (October 2026): it acquires, tracks and decodes EGNOS and WAAS L1 (PRN 120–138),
 checks the CRC-24Q of every frame, and can dump the decoded messages to a text
 file. A configuration that does this is provided in
-[`conf/gnss-sdr_gps_sbas.conf`](conf/gnss-sdr_gps_sbas.conf).
+[`gnss-sdr-conf/gnss-sdr_gps_sbas.conf`](gnss-sdr-conf/gnss-sdr_gps_sbas.conf).
 
 Running that configuration on a file from this simulator, the messages GNSS-SDR
 decodes match the messages that were simulated, line for line. This is the test
@@ -120,7 +120,7 @@ With an SBAS-capable GNSS-SDR build, decode the file and compare the dump agains
 the input:
 
 ```
-$ gnss-sdr --config_file=conf/gnss-sdr_gps_sbas.conf --signal_source=gpssim.bin
+$ gnss-sdr --config_file=gnss-sdr-conf/gnss-sdr_gps_sbas.conf --signal_source=gpssim.bin
 $ # GNSS-SDR writes the decoded messages to sbas_messages_PRN131.ems
 ```
 

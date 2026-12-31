@@ -35,9 +35,9 @@ clean:
 	rm -f gpssim.o sbas.o waas2ems.o sbas-sdr-sim waas2ems *.bin .user-motion-size
 
 time: sbas-sdr-sim
-	time ./sbas-sdr-sim -e brdc3540.14n -u circle.csv -b 1
-	time ./sbas-sdr-sim -e brdc3540.14n -u circle.csv -b 8
-	time ./sbas-sdr-sim -e brdc3540.14n -u circle.csv -b 16
+	time ./sbas-sdr-sim -e brdc3540.14n -u examples/circle.csv -b 1
+	time ./sbas-sdr-sim -e brdc3540.14n -u examples/circle.csv -b 8
+	time ./sbas-sdr-sim -e brdc3540.14n -u examples/circle.csv -b 16
 
 .FORCE:
 
