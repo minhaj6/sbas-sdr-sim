@@ -159,6 +159,4 @@ attenuator, and never radiate over the air.
 The GPS signal generation is Copyright &copy; 2015–2025 Takuji Ebinuma and is
 distributed under the [MIT License](http://www.opensource.org/licenses/mit-license.php).
 The SBAS additions in `sbas.c`, `sbas.h` and `waas2ems.c` are released under the
-same MIT License. The SBAS message layer follows the public specification
-RTCA DO-229 / ICAO SARPs Annex 10; no GNSS-SDR source was copied, so this project
-stays MIT rather than inheriting GNSS-SDR's GPL.
+same MIT License. The SBAS message layer follows the public specification RTCA DO-229 / ICAO SARPs Annex 10.
